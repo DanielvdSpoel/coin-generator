@@ -48,4 +48,4 @@ uv run python -m src.cli openapi > openapi.json            # the API schema
 
 `make filaments-snapshot` refreshes the committed filamentcolors.xyz snapshot.
 
-Every pull request gets a preview environment at `pr-<n>.coins.danielvdspoel.com`; see [`deploy/README.md`](deploy/README.md).
+A pull request labelled `preview` gets a preview environment at `pr-<n>.coins.danielvdspoel.com` (deployed by Argo CD); see [`deploy/README.md`](deploy/README.md).
