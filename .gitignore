@@ -35,3 +35,6 @@ ci-kubeconfig.yaml
 .impeccable/live/inject-journal.json
 .playwright-mcp/
 .claude/worktrees/
+
+# Chrome profile folders left by local Lighthouse runs on Windows
+frontend/C:*
