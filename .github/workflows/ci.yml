@@ -105,12 +105,14 @@ jobs:
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
               rendered-$chart.yaml
           done
-      - name: Validate the cluster manifests
+      # deploy/cluster/ is gone: the namespaces and the preview certificate live in the
+      # cluster repo (upcloud-cluster apps/coin-generator), validated there.
+      - name: Validate the Grafana dashboard manifest
         run: |
           kubeconform -strict -summary -kubernetes-version 1.35.0 \
             -schema-location default \
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-            deploy/cluster/*.yml deploy/grafana/*.yml
+            deploy/grafana/*.yml
 
   image-scan:
     name: Images · Trivy (${{ matrix.service }})

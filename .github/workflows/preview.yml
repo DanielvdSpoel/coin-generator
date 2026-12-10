@@ -15,7 +15,9 @@
 #
 # Only PRs with the label get a build, the same filter as the ApplicationSet: the repo
 # is public and only people with write access can set labels. Drafts count too when
-# labelled.
+# labelled. The label decides who triggers a preview, not what it renders: Argo CD
+# applies deploy/preview from the PR's own commit (hosts, images, NetworkPolicy), so
+# setting `preview` means "I reviewed deploy/preview in this PR" (.github/CODEOWNERS).
 #
 # Required repo var: PREVIEW_DOMAIN (coins.danielvdspoel.com), for the comment only.
 name: Preview

@@ -88,7 +88,11 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
 
 ## Day to day
 
-- Previews: add the label `preview` to a PR. `preview.yml` builds both images as
+- Previews: add the label `preview` to a PR, **after reviewing its changes to
+  `deploy/preview/`**: Argo CD renders that chart from the PR's own commit, and its
+  project limits kinds and the namespace but not values (hosts, images,
+  NetworkPolicy). The label means "I reviewed deploy/preview"; `.github/CODEOWNERS`
+  makes that directory need the owner's review. `preview.yml` builds both images as
   `sha-<head sha>` and posts the URL; Argo CD picks the PR up within about
   5 minutes (app `coin-generator-pr-<n>`) and follows every push. Close the PR or
   remove the label and Argo deletes the preview. Pods in ImagePullBackOff right after
