@@ -71,7 +71,7 @@ backend:
   image:
     repository: ghcr.io/danielvdspoel/coin-generator-backend
     # Bumped by prod.yml (forward-only commit to main); Argo CD deploys it.
-    tag: sha-3dbabc5fbc786a6223a33bcc5a336aad45b91960
+    tag: sha-b4520f640f8124c8150e0aa3e1fe030bb7832a04
   imagePullSecrets:
     - name: ghcr-secret
   port: 8000
@@ -136,7 +136,7 @@ frontend:
   image:
     repository: ghcr.io/danielvdspoel/coin-generator-frontend
     # Bumped by prod.yml (forward-only commit to main); Argo CD deploys it.
-    tag: sha-3dbabc5fbc786a6223a33bcc5a336aad45b91960
+    tag: sha-b4520f640f8124c8150e0aa3e1fe030bb7832a04
   imagePullSecrets:
     - name: ghcr-secret
   replicas: 2
