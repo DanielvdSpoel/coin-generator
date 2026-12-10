@@ -1,5 +1,5 @@
 # Prometheus scrapes the API's /metrics (kube-prometheus-stack picks up every
-# ServiceMonitor; see the cluster repo). Needs deploy/cluster/deployer-crd-rbac.yml.
+# ServiceMonitor; see the cluster repo). Off in previews.
 {{- if .Values.monitoring.serviceMonitor }}
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor

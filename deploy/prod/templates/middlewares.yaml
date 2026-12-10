@@ -1,5 +1,4 @@
-# Traefik Middlewares on the API Ingress (ingress.yaml). Needs the deployer Role
-# from deploy/cluster/deployer-crd-rbac.yml.
+# Traefik Middlewares on the API Ingress (ingress.yaml).
 #
 # rateLimit counts per visitor. Behind Cloudflare the TCP peer is a Cloudflare
 # edge, so the source is taken from X-Forwarded-For, skipping Cloudflare's own

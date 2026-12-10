@@ -1,12 +1,11 @@
-# Namespaces for coin-generator.
-# Applied once by a cluster admin (CI kubeconfigs are namespace-scoped and
-# cannot create namespaces). Reflector mirrors `ghcr-secret` into both —
-# the namespaces are listed in ../upcloud-cluster/infrastructure/ghcr-pull-secret.
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: coin-generator
+# Namespace for the coin-generator PR previews.
+# Applied once by a cluster admin (the preview CI kubeconfig is namespace-scoped
+# and cannot create namespaces). ghcr-secret reaches it through the cluster's
+# ClusterExternalSecret.
+#
+# The prod namespace `coin-generator` is declared in the cluster repo
+# (upcloud-cluster apps/coin-generator/application.yml, DAN-126), with its Pod
+# Security labels, next to the Argo CD Application that deploys deploy/prod.
 ---
 apiVersion: v1
 kind: Namespace

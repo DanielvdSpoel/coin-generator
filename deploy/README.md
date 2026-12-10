@@ -2,14 +2,21 @@
 
 Coin Designer runs on the UpCloud Kubernetes cluster described in
 `../upcloud-cluster` (Traefik ingress, cert-manager with the `letsencrypt-dns01`
-ClusterIssuer, SealedSecrets, the `ghcr-secret` pull secret reflected into every
-namespace). Nothing here installs cluster-wide components; `cluster/` only adds
-the two namespaces and one shared certificate.
+ClusterIssuer, Argo CD, the `ghcr-secret` pull secret in every namespace). Nothing
+here installs cluster-wide components; `cluster/` only adds the preview namespace,
+one shared certificate and the preview janitor.
+
+**Prod is deployed by Argo CD** (upcloud-cluster `apps/coin-generator`, DAN-126):
+it renders `deploy/prod` from `main` as release `coin-generator`. CI only builds
+the images and commits their tag to `deploy/prod/values.yaml`; GitHub holds no
+cluster credentials for prod. Previews still deploy from CI with `helm upgrade`
+and `KUBECONFIG_PREVIEW` until they move to an Argo CD ApplicationSet (plan in
+the cluster repo's `apps/coin-generator/README.md`).
 
 | environment | namespace | host | release | trigger |
 |---|---|---|---|---|
-| preview | `coin-generator-preview` | `pr-<n>.coins.danielvdspoel.com` | `pr-<n>` | PR opened / updated; removed on close |
-| prod | `coin-generator` | `coins.danielvdspoel.com` | `coin-generator` | push to `main` |
+| preview | `coin-generator-preview` | `pr-<n>.coins.danielvdspoel.com` | `pr-<n>` | PR opened / updated; removed on close (CI, `helm`) |
+| prod | `coin-generator` | `coins.danielvdspoel.com` | `coin-generator` | push to `main` → tag commit → Argo CD |
 
 Both use the same umbrella chart shape: two `web-service` subcharts
 (`oci://ghcr.io/danielvdspoel/charts/web-service`, aliases `backend` and `frontend`)
@@ -36,25 +43,22 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
    kubectl get secret ghcr-secret -n coin-generator-preview                    # reflected by Reflector
    kubectl -n coin-generator-preview get certificate coins-preview-wildcard -w  # READY True (~1–2 min)
    ```
-   - `cluster/namespaces.yml` — `coin-generator` and `coin-generator-preview`.
+   - `cluster/namespaces.yml` — `coin-generator-preview`. The prod namespace
+     `coin-generator` comes from the cluster repo (`apps/coin-generator`).
    - `cluster/preview-wildcard-certificate.yml` — `*.coins.danielvdspoel.com` via
      DNS-01, stored as Secret `coins-preview-wildcard-tls`. Every preview
      Ingress points its `tls.secretName` at it and sets no issuer annotation, so
      a new PR gets TLS instantly and teardown has no certificate to clean up.
      cert-manager renews it; Traefik reloads the Secret without a restart.
-   - `cluster/deployer-crd-rbac.yml` — lets the prod CI deployer manage the
-     chart's Traefik `Middleware`s, `ServiceMonitor` and `PrometheusRule` (the
-     built-in `admin` role does not cover CRDs). **Apply before the first
-     deploy that contains them**, or `helm upgrade` is refused.
    - `cluster/preview-cleanup-cronjob.yml` — nightly janitor that uninstalls
      previews not deployed for 14 days (missed `closed` events).
    Prod requests its own certificate through the Ingress annotation
    `cert-manager.io/cluster-issuer: letsencrypt-dns01`.
-2. CI credentials, one namespace-admin ServiceAccount per namespace:
+2. CI credentials for previews only, a namespace-admin ServiceAccount:
    ```bash
    NS=coin-generator-preview ./generate-ci-kubeconfig.sh --set-secret KUBECONFIG_PREVIEW
-   NS=coin-generator         ./generate-ci-kubeconfig.sh --set-secret KUBECONFIG_PROD
    ```
+   Prod needs none: Argo CD deploys it.
 3. DNS in Cloudflare (zone `danielvdspoel.com`), done 2026-09-28. Certificates
    come from DNS-01, so the proxy never gets in the way of issuance; whether a
    record can be proxied depends only on Cloudflare's *edge* certificate.
@@ -98,13 +102,15 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
 ## Day to day
 
 - Previews: automatic. The sticky PR comment carries the URL and image tags.
-- Prod: merge to `main`. The workflow waits for the rollout and smoke-tests
-  `/api/health`, the SPA and one real `/api/stats` build; on failure it runs
-  `helm rollback` and the job fails. The job summary shows the Helm history.
+- Prod: merge to `main`. `prod.yml` builds both images as `sha-<commit>` and
+  commits that tag to `deploy/prod/values.yaml` on `main` (`deploy: prod
+  sha-… [skip ci]`); Argo CD rolls it out within a few minutes. The bump is
+  forward-only: a late run never overwrites a newer tag. Check the rollout in
+  the Argo CD UI (app `coin-generator`) or with
+  `kubectl -n coin-generator rollout status deploy/coin-generator-api`.
 - Releases: `git tag v1.2.3 && git push --tags` builds images tagged `1.2.3`
   and `1.2` and creates a GitHub Release with generated notes. Deploys still
-  come from `main`; pin prod to a release with
-  `helm upgrade ... --set backend.image.tag=1.2.3 --set frontend.image.tag=1.2.3`.
+  come from `main`.
 - Metrics: Grafana → Apps → Coin Designer (request rate, p95 per endpoint,
   build times, cache hit ratio, timeouts, refused requests, pod CPU/memory).
   Alerts (`CoinPreviewSlow`, `CoinApiErrors`, `CoinBuildTimeouts`,
@@ -120,11 +126,10 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
   `prod/values.yaml` and `apiMiddlewares.rateLimit.trustedProxies`; update both
   when Cloudflare publishes new ranges).
 - Load test: `loadtest/README.md` (k6, 20 visitors dragging a slider).
-- Manual rollback:
-  ```bash
-  helm history coin-generator -n coin-generator
-  helm rollback coin-generator <revision> -n coin-generator
-  ```
+- Rollback: revert the `deploy: prod sha-…` commit on `main` (or set both
+  tags in `deploy/prod/values.yaml` to an older `sha-<commit>`); Argo CD rolls
+  back. Never `helm upgrade`/`helm rollback` prod: Argo CD renders the chart
+  itself, the Helm release history is stale.
 - Local check of the charts: `make helm-lint`.
 - Bumping the `web-service` chart: change `version` in both `Chart.yaml` files,
   run `helm dependency update deploy/preview deploy/prod`, commit the lock files.
@@ -165,8 +170,10 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
 "request a print" (D19). The prod values read each key with `optional: true`,
 so until it exists the backend logs contact mails instead of sending them;
 after adding it, restart the API (`kubectl rollout restart deploy/coin-generator-api
--n coin-generator`) or wait for the next deploy. Seal it with the cluster's
-controller (plain `kubeseal` works, see the cluster repo):
+-n coin-generator`) or wait for the next deploy. New secrets belong in OpenBao
+(`secret/coin-generator/prod/*`) with an ExternalSecret in `deploy/prod` (the
+Argo CD project must then allow `ExternalSecret`); the SealedSecret route below
+is the old way:
 
 ```bash
 kubectl create secret generic coin-generator-smtp -n coin-generator --dry-run=client -o yaml \

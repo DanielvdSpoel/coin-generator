@@ -1,23 +1,29 @@
-# Production deploy: every push to main builds both images and upgrades the
-# `coin-generator` release in the `coin-generator` namespace. A failed smoke test
-# rolls back to the previous Helm revision.
-#
-# Required repo secret: KUBECONFIG_PROD (from deploy/generate-ci-kubeconfig.sh)
+# Production: every push to main builds both images, then commits the new
+# sha-<commit> tag to deploy/prod/values.yaml on main. That commit is the deploy:
+# Argo CD (upcloud-cluster apps/coin-generator, DAN-126) syncs it. No cluster
+# credentials in GitHub. The tag commit is pushed with GITHUB_TOKEN and carries
+# [skip ci], so it never starts another run.
 name: Production
 
 on:
   push:
     branches: [main]
+    # A push that only changes these builds nothing: the images would be the same.
+    # deploy/** includes the tag commit itself (a second guard next to [skip ci]),
+    # and keeps the cut-over to Argo CD (DAN-126) from rolling out a new tag before
+    # the first manual sync. Run the workflow by hand to rebuild anyway.
+    paths-ignore:
+      - 'deploy/**'
+      - 'docs/**'
+      - 'design/**'
+      - '**.md'
+      - '.github/**'
+      - '.impeccable/**'
   workflow_dispatch:
 
 concurrency:
   group: prod
   cancel-in-progress: false
-
-env:
-  NAMESPACE: coin-generator
-  RELEASE: coin-generator
-  HOST: coins.danielvdspoel.com
 
 jobs:
   build:
@@ -57,75 +63,35 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
   deploy:
-    name: Deploy production
+    name: Deploy production (commit the image tag)
     needs: build
+    # Only main, never a dispatch of another branch.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      packages: read
+      contents: write   # the tag commit on main
     environment:
       name: production
       url: https://coins.danielvdspoel.com
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v4
-      - name: Configure kubeconfig
-        env: { KUBECONFIG_DATA: "${{ secrets.KUBECONFIG_PROD }}" }
+        with:
+          # The script passes the token to git itself.
+          persist-credentials: false
+      - name: Commit the new image tag
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$HOME/.kube"
-          printf '%s' "$KUBECONFIG_DATA" > "$HOME/.kube/config"
-          chmod 600 "$HOME/.kube/config"
-      - name: Log in to GHCR (OCI chart dependencies)
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
-      - run: helm dependency build deploy/prod
-      - name: Clear a stuck release (left behind by a cancelled run)
-        run: |
-          STATUS=$(helm status "$RELEASE" -n "$NAMESPACE" -o json 2>/dev/null | python3 -c 'import sys,json;print(json.load(sys.stdin)["info"]["status"])' || echo none)
-          echo "release status: $STATUS"
-          case "$STATUS" in
-            pending-install)
-              helm uninstall "$RELEASE" -n "$NAMESPACE" --no-hooks --wait --timeout 2m || true ;;
-            pending-upgrade|pending-rollback)
-              helm rollback "$RELEASE" -n "$NAMESPACE" --wait --timeout 2m || \
-              kubectl -n "$NAMESPACE" delete secret -l "owner=helm,name=$RELEASE,status=$STATUS" ;;
-          esac
-      - name: Helm upgrade --install
-        run: |
-          helm upgrade --install "$RELEASE" deploy/prod \
-            -n "$NAMESPACE" \
-            --set backend.image.tag="sha-${{ github.sha }}" \
-            --set frontend.image.tag="sha-${{ github.sha }}" \
-            --wait --timeout 8m
-      - name: Smoke test
-        id: smoke
-        run: |
-          up=""
-          for _ in $(seq 1 20); do
-            if curl -fsS --max-time 10 "https://$HOST/api/health" | grep -q '"status":"ok"'; then up=1; break; fi
-            sleep 10
-          done
-          [ -n "$up" ] || { echo "health never came up"; exit 1; }
-          # The SPA answers, and a real (cached) preview build works end to end.
-          curl -fsS --max-time 10 "https://$HOST/" | grep -q '<div id="app"' || { echo "SPA missing"; exit 1; }
-          curl -fsS --max-time 30 -o /dev/null -X POST -H 'content-type: application/json' \
-            -d '{"config": {}}' "https://$HOST/api/stats" || { echo "stats build failed"; exit 1; }
-          echo "up"
-      - name: Roll back on failure
-        if: failure() && steps.smoke.outcome == 'failure'
-        run: |
-          helm rollback "$RELEASE" -n "$NAMESPACE" --wait --timeout 5m
-          echo "::error::Deploy failed smoke test; rolled back to the previous revision"
+          basic=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$basic"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $basic"
+          .github/scripts/bump-image-tag.sh deploy/prod/values.yaml
       - name: Summary
-        if: always()
         run: |
           {
-            echo "### Production deploy: ${{ job.status }}"
+            echo "### Production: tag committed"
             echo ""
-            echo "- Commit: \`${GITHUB_SHA::7}\`"
-            echo "- Smoke test: ${{ steps.smoke.outcome }}"
-            echo "- URL: https://$HOST"
-            echo ""
-            echo '```'
-            helm history "$RELEASE" -n "$NAMESPACE" --max 5 2>&1 || true
-            echo '```'
+            echo "- Images: \`sha-${GITHUB_SHA}\`"
+            echo "- Argo CD syncs deploy/prod/values.yaml from main within a few minutes."
+            echo "- URL: https://coins.danielvdspoel.com"
           } >> "$GITHUB_STEP_SUMMARY"
