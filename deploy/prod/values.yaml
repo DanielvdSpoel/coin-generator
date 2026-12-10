@@ -1,14 +1,11 @@
 # =============================================================================
 # coin-generator — production
 # =============================================================================
-# CI deploys on push to main:
-#   helm upgrade --install coin-generator deploy/prod -n coin-generator \
-#     --set backend.image.tag=sha-<sha> --set frontend.image.tag=sha-<sha>
-# Same structure as deploy/preview; only numbers differ.
-#
-# Middlewares, ServiceMonitor and PrometheusRule are Traefik / Prometheus
-# Operator CRDs: the CI deployer may only create them once
-# deploy/cluster/deployer-crd-rbac.yml is applied (see deploy/README.md).
+# Argo CD deploys this chart from main (upcloud-cluster apps/coin-generator,
+# DAN-126) as release `coin-generator` in namespace coin-generator. The image
+# tags below are the deploy: prod.yml commits the new sha-<commit> to both on
+# main after building the images. Same structure as deploy/preview; only
+# numbers differ.
 # =============================================================================
 
 host: coins.danielvdspoel.com
@@ -73,7 +70,8 @@ backend:
   nameOverride: api
   image:
     repository: ghcr.io/danielvdspoel/coin-generator-backend
-    tag: ""
+    # Bumped by prod.yml (forward-only commit to main); Argo CD deploys it.
+    tag: sha-3dbabc5fbc786a6223a33bcc5a336aad45b91960
   imagePullSecrets:
     - name: ghcr-secret
   port: 8000
@@ -137,7 +135,8 @@ frontend:
   nameOverride: web
   image:
     repository: ghcr.io/danielvdspoel/coin-generator-frontend
-    tag: ""
+    # Bumped by prod.yml (forward-only commit to main); Argo CD deploys it.
+    tag: sha-3dbabc5fbc786a6223a33bcc5a336aad45b91960
   imagePullSecrets:
     - name: ghcr-secret
   replicas: 2

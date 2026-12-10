@@ -1,7 +1,9 @@
 # Releases: pushing a tag vX.Y.Z builds both images tagged X.Y.Z (the SPA's
 # version.txt says X.Y.Z) and creates a GitHub Release with generated notes.
-# Deploying stays on main (prod.yml); a release marks what is live and lets
-# `helm upgrade --set backend.image.tag=X.Y.Z` pin prod to a known version.
+# Deploying stays on main (prod.yml); a release marks what is live. To roll prod back to
+# a release, set both image tags in deploy/prod/values.yaml to the sha-<commit> of
+# the tagged commit (prod.yml built that tag too); keep the sha- form, the tag bump
+# script only recognises that.
 name: Release
 
 on:

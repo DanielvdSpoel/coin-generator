@@ -1,5 +1,4 @@
 # Alerts for the API. Routed by the cluster's Alertmanager like every other rule.
-# Needs deploy/cluster/deployer-crd-rbac.yml.
 {{- if .Values.monitoring.prometheusRule }}
 {{- $ns := .Release.Namespace }}
 {{- $api := include "coin.apiService" . }}
