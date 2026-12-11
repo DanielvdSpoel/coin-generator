@@ -162,22 +162,22 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
 ## Secrets
 
 `coin-generator-smtp` in the prod namespace holds the SMTP settings for
-"request a print" (D19). The prod values read each key with `optional: true`,
-so until it exists the backend logs contact mails instead of sending them;
-after adding it, restart the API (`kubectl rollout restart deploy/coin-generator-api
--n coin-generator`) or wait for the next deploy. New secrets belong in OpenBao
-(`secret/coin-generator/prod/*`) with an ExternalSecret in `deploy/prod` (the
-Argo CD project must then allow `ExternalSecret`); the SealedSecret route below
-is the old way:
+"request a print" (D19): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`,
+`SMTP_FROM`. The values live in OpenBao, one path per key:
+`secret/coin-generator/prod/<KEY>` (field `value`). The ExternalSecret in
+`deploy/prod/templates/externalsecret-smtp.yml` turns every key under that path into the
+Secret (DAN-126; how it works: upcloud-cluster
+`infrastructure/external-secrets/README.md`). Don't edit the Secret itself: ESO
+overwrites it every 5 minutes.
 
-```bash
-kubectl create secret generic coin-generator-smtp -n coin-generator --dry-run=client -o yaml \
-  --from-literal=SMTP_HOST=smtp.example.com --from-literal=SMTP_PORT=587 \
-  --from-literal=SMTP_USER=... --from-literal=SMTP_PASSWORD=... \
-  --from-literal=SMTP_FROM=coins@danielvdspoel.com \
-  | kubeseal -o yaml > deploy/cluster/smtp-sealedsecret.yml
-kubectl apply -f deploy/cluster/smtp-sealedsecret.yml
-```
+The prod values read each key with `optional: true`, so a missing key means the
+backend logs contact mails instead of sending them. Change a value in the vault UI
+(vault.danielvdspoel.com, project coin-generator, `prod`) or with
+`bao kv put secret/coin-generator/prod/<KEY> value=-`; ESO updates the Secret within
+5 minutes, then restart the API (`kubectl rollout restart deploy/coin-generator-api
+-n coin-generator`) or wait for the next deploy. Without any SMTP key the
+ExternalSecret fails: set `smtpExternalSecret.enabled: false` in
+`deploy/prod/values.yaml` to run without mail.
 
 Previews never send mail: they have no SMTP settings, so the logging mailer
 is used.
