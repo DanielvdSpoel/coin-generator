@@ -1,14 +1,16 @@
 # =============================================================================
 # coin-generator-preview — per-PR environment
 # =============================================================================
-# CI installs one release per PR:
-#   helm upgrade --install pr-<n> deploy/preview -n coin-generator-preview \
+# Argo CD installs one release per PR labelled `preview` (ApplicationSet
+# `coin-generator-preview` in the cluster repo, apps/coin-generator), equivalent to:
+#   helm template pr-<n> deploy/preview -n coin-generator-preview \
 #     --set host=pr-<n>.coins.danielvdspoel.com \
 #     --set backend.image.tag=sha-<sha> --set frontend.image.tag=sha-<sha>
 #
-# Everything lives in ONE namespace (coin-generator-preview) so a single
-# namespace-scoped CI kubeconfig can create and destroy environments. The app is
-# stateless, so a preview is just the two Deployments and an Ingress.
+# Everything lives in ONE namespace (coin-generator-preview). Its Argo CD project
+# allows only ConfigMap, Service, ServiceAccount, Deployment, Ingress and
+# NetworkPolicy there: a new kind in this chart needs that project changed first.
+# The app is stateless, so a preview is just the two Deployments and an Ingress.
 # =============================================================================
 
 host: ""
@@ -16,7 +18,7 @@ host: ""
 ingress:
   className: traefik
   # Previews share the wildcard certificate *.coins.danielvdspoel.com issued once
-  # by deploy/cluster/preview-wildcard-certificate.yml (DNS-01). With tlsSecretName
+  # in the cluster repo (apps/coin-generator, DNS-01). With tlsSecretName
   # set, cert-manager is not involved per release: TLS is instant and there is
   # nothing to clean up on teardown.
   tlsSecretName: coins-preview-wildcard-tls
@@ -24,8 +26,8 @@ ingress:
   annotations: {}
 
 # Same templates as prod; previews keep the CRD-based extras off, so the
-# namespace-scoped CI deployer needs no extra rights here and a preview is
-# never paged on. Previews send no mail: without SMTP settings the app logs it.
+# preview Argo CD project allows none of those kinds and a preview is never
+# paged on. Previews send no mail: without SMTP settings the app logs it.
 apiMiddlewares:
   rateLimit: { enabled: false }
   buffering: { enabled: false }

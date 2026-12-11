@@ -6,7 +6,7 @@
 # Middlewares (middlewares.yaml), so static files are never throttled.
 #
 # TLS: when `ingress.tlsSecretName` is set both use that existing Secret (previews
-# share the wildcard certificate from deploy/cluster/) and cert-manager is not
+# share the wildcard certificate from the cluster repo) and cert-manager is not
 # involved. Otherwise cert-manager issues one certificate through
 # `ingress.certIssuer`, requested by the web Ingress only; the API Ingress reuses
 # the same Secret, so there is exactly one Certificate per host.

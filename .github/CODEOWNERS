@@ -1,0 +1,6 @@
+# Argo CD renders deploy/preview from a PR's own head commit as soon as the PR has the
+# `preview` label (upcloud-cluster apps/coin-generator, DAN-126). The Argo project limits
+# kinds and the namespace, not values: a PR can change hosts, images and the
+# NetworkPolicy there. So changes to the preview chart need the owner's review.
+# Enforced only with branch protection's "Require review from Code Owners" on main.
+/deploy/preview/ @DanielvdSpoel

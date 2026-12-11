@@ -3,19 +3,21 @@
 Coin Designer runs on the UpCloud Kubernetes cluster described in
 `../upcloud-cluster` (Traefik ingress, cert-manager with the `letsencrypt-dns01`
 ClusterIssuer, Argo CD, the `ghcr-secret` pull secret in every namespace). Nothing
-here installs cluster-wide components; `cluster/` only adds the preview namespace,
-one shared certificate and the preview janitor.
+here installs cluster-wide components. Both namespaces, the preview wildcard
+certificate and the Argo CD objects live in the cluster repo (`apps/coin-generator`).
 
 **Prod is deployed by Argo CD** (upcloud-cluster `apps/coin-generator`, DAN-126):
 it renders `deploy/prod` from `main` as release `coin-generator`. CI only builds
 the images and commits their tag to `deploy/prod/values.yaml`; GitHub holds no
-cluster credentials for prod. Previews still deploy from CI with `helm upgrade`
-and `KUBECONFIG_PREVIEW` until they move to an Argo CD ApplicationSet (plan in
-the cluster repo's `apps/coin-generator/README.md`).
+cluster credentials for prod. **Previews are deployed by Argo CD too**: the
+ApplicationSet `coin-generator-preview` (pull-request generator) creates one
+Application `coin-generator-pr-<n>` per open PR with the label `preview`, rendering
+`deploy/preview` at the PR's head commit with images `sha-<head sha>`. GitHub holds
+no cluster credentials at all.
 
 | environment | namespace | host | release | trigger |
 |---|---|---|---|---|
-| preview | `coin-generator-preview` | `pr-<n>.coins.danielvdspoel.com` | `pr-<n>` | PR opened / updated; removed on close (CI, `helm`) |
+| preview | `coin-generator-preview` | `pr-<n>.coins.danielvdspoel.com` | `pr-<n>` | PR labelled `preview` → CI builds images → Argo CD; removed on close or unlabel |
 | prod | `coin-generator` | `coins.danielvdspoel.com` | `coin-generator` | push to `main` → tag commit → Argo CD |
 
 Both use the same umbrella chart shape: two `web-service` subcharts
@@ -25,8 +27,8 @@ and `prod/` differ only in values.
 
 TLS uses DNS-01 (`letsencrypt-dns01`), so both hosts may be proxied by Cloudflare
 (orange cloud). Prod gets its own certificate per Ingress; previews share the
-wildcard `*.coins.danielvdspoel.com` certificate from
-`cluster/preview-wildcard-certificate.yml`, so a new PR has TLS immediately.
+wildcard `*.coins.danielvdspoel.com` certificate (`coins-preview-wildcard`, in the
+cluster repo's `apps/coin-generator/application.yml`), so a new PR has TLS immediately.
 Traefik trusts Cloudflare's IP ranges for `X-Forwarded-For`, so per-IP rate limits
 and access logs see the real visitor IP either way.
 
@@ -36,29 +38,14 @@ Prerequisite in the cluster repo: the `letsencrypt-dns01` ClusterIssuer
 (`infrastructure/cert-manager/README.md`) must be Ready, and both namespaces
 must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
 
-1. Cluster-side manifests, applied by a cluster admin (the CI kubeconfigs are
-   namespace-scoped and cannot create namespaces):
-   ```bash
-   kubectl apply -f deploy/cluster/
-   kubectl get secret ghcr-secret -n coin-generator-preview                    # reflected by Reflector
-   kubectl -n coin-generator-preview get certificate coins-preview-wildcard -w  # READY True (~1–2 min)
-   ```
-   - `cluster/namespaces.yml` — `coin-generator-preview`. The prod namespace
-     `coin-generator` comes from the cluster repo (`apps/coin-generator`).
-   - `cluster/preview-wildcard-certificate.yml` — `*.coins.danielvdspoel.com` via
-     DNS-01, stored as Secret `coins-preview-wildcard-tls`. Every preview
-     Ingress points its `tls.secretName` at it and sets no issuer annotation, so
-     a new PR gets TLS instantly and teardown has no certificate to clean up.
-     cert-manager renews it; Traefik reloads the Secret without a restart.
-   - `cluster/preview-cleanup-cronjob.yml` — nightly janitor that uninstalls
-     previews not deployed for 14 days (missed `closed` events).
-   Prod requests its own certificate through the Ingress annotation
-   `cert-manager.io/cluster-issuer: letsencrypt-dns01`.
-2. CI credentials for previews only, a namespace-admin ServiceAccount:
-   ```bash
-   NS=coin-generator-preview ./generate-ci-kubeconfig.sh --set-secret KUBECONFIG_PREVIEW
-   ```
-   Prod needs none: Argo CD deploys it.
+1. Cluster side: nothing to apply from here. The namespaces `coin-generator` and
+   `coin-generator-preview` (with Pod Security labels), the wildcard Certificate
+   `coins-preview-wildcard` (`*.coins.danielvdspoel.com` via DNS-01, Secret
+   `coins-preview-wildcard-tls`; every preview Ingress points `tls.secretName` at
+   it), the AppProjects, the Application and the preview ApplicationSet are in the
+   cluster repo, `apps/coin-generator/`. Prod requests its own certificate through
+   the Ingress annotation `cert-manager.io/cluster-issuer: letsencrypt-dns01`.
+2. A repo label `preview`: `gh label create preview --description "Deploy a preview environment"`.
 3. DNS in Cloudflare (zone `danielvdspoel.com`), done 2026-09-28. Certificates
    come from DNS-01, so the proxy never gets in the way of issuance; whether a
    record can be proxied depends only on Cloudflare's *edge* certificate.
@@ -79,8 +66,8 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
    `X-Forwarded-For` (see the cluster repo's `infrastructure/traefik/README.md`),
    so rate limits and logs see real visitor IPs for the proxied prod host.
 4. Repo variable `PREVIEW_DOMAIN=coins.danielvdspoel.com`.
-5. Optional: a `ResourceQuota` in `coin-generator-preview` (add it to
-   `cluster/`) so many open PRs cannot starve prod.
+5. Optional: a `ResourceQuota` in `coin-generator-preview` (in the cluster repo)
+   so many open PRs cannot starve prod.
 6. Observability, applied by a cluster admin:
    ```bash
    kubectl apply --server-side -f deploy/grafana/coin-generator-dashboard.yml
@@ -101,7 +88,15 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
 
 ## Day to day
 
-- Previews: automatic. The sticky PR comment carries the URL and image tags.
+- Previews: add the label `preview` to a PR, **after reviewing its changes to
+  `deploy/preview/`**: Argo CD renders that chart from the PR's own commit, and its
+  project limits kinds and the namespace but not values (hosts, images,
+  NetworkPolicy). The label means "I reviewed deploy/preview"; `.github/CODEOWNERS`
+  makes that directory need the owner's review. `preview.yml` builds both images as
+  `sha-<head sha>` and posts the URL; Argo CD picks the PR up within about
+  5 minutes (app `coin-generator-pr-<n>`) and follows every push. Close the PR or
+  remove the label and Argo deletes the preview. Pods in ImagePullBackOff right after
+  a push are waiting for the build; they start by themselves.
 - Prod: merge to `main`. `prod.yml` builds both images as `sha-<commit>` and
   commits that tag to `deploy/prod/values.yaml` on `main` (`deploy: prod
   sha-… [skip ci]`); Argo CD rolls it out within a few minutes. The bump is
@@ -134,8 +129,8 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
 - Bumping the `web-service` chart: change `version` in both `Chart.yaml` files,
   run `helm dependency update deploy/preview deploy/prod`, commit the lock files.
 - Certificates: `kubectl get certificate -A | grep coin` shows prod and the preview
-  wildcard; cert-manager renews both. If the wildcard is ever deleted, re-apply
-  `cluster/preview-wildcard-certificate.yml`; running previews pick up the new
+  wildcard; cert-manager renews both. If the wildcard is ever deleted, Argo CD's
+  root app recreates it from the cluster repo; running previews pick up the new
   Secret without a redeploy.
 - A certificate that does not issue: `kubectl describe certificate -n <ns>`,
   then the `CertificateRequest`, `Order` and `Challenge` it points to
