@@ -8,8 +8,8 @@
 #     --set backend.image.tag=sha-<sha> --set frontend.image.tag=sha-<sha>
 #
 # Everything lives in ONE namespace (coin-generator-preview). Its Argo CD project
-# allows only ConfigMap, Service, ServiceAccount, Deployment, Ingress and
-# NetworkPolicy there: a new kind in this chart needs that project changed first.
+# allows only ConfigMap, Service, ServiceAccount, Deployment and Ingress there: a
+# new kind in this chart needs that project changed first.
 # The app is stateless, so a preview is just the two Deployments and an Ingress.
 # =============================================================================
 
@@ -32,8 +32,13 @@ apiMiddlewares:
   rateLimit: { enabled: false }
   buffering: { enabled: false }
 
+# Off for previews (DAN-91): the cluster repo puts a fence around the whole
+# namespace (apps/coin-generator/application.yml: default deny, in only from
+# Traefik to 8000/8080, out only DNS and the public internet). Policies add up,
+# so a PR could otherwise widen that fence with its own; the preview project no
+# longer allows the kind. Turning this back on makes the preview fail to sync.
 networkPolicy:
-  enabled: true
+  enabled: false
   fromNamespaces: [traefik]
 
 monitoring:
