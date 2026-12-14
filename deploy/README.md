@@ -150,9 +150,12 @@ must be in the Reflector allow-list of `infrastructure/ghcr-pull-secret`.
 - **No metrics-server on the cluster.** The prod backend runs a fixed 2 replicas;
   `hpa.enabled` stays false until metrics-server is installed from the cluster
   repo. The `CoinApiAtMaxReplicas` alert appears once it is enabled.
-- **Egress is not restricted.** The NetworkPolicies limit ingress to Traefik
-  (and Prometheus for the API). Pinning egress to DNS, the SMTP host and
-  filamentcolors.xyz needs a CiliumNetworkPolicy with `toFQDNs`.
+- **Egress is not restricted in prod.** The NetworkPolicies limit ingress to Traefik
+  (and Prometheus for the API). Previews render no NetworkPolicy: the cluster repo
+  fences `coin-generator-preview` instead (in only from Traefik, out only DNS and
+  the public internet; upcloud-cluster `apps/coin-generator`, DAN-91). Pinning prod
+  egress to DNS, the SMTP host and filamentcolors.xyz needs a CiliumNetworkPolicy
+  with `toFQDNs`.
 - **Frontend compression is gzip only**: the unprivileged nginx image has no
   brotli module, and Cloudflare re-compresses for browsers anyway.
 - **Images must declare a numeric `USER`.** The chart sets `runAsNonRoot: true`,
